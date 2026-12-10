@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -514,26 +515,46 @@ function parsePlan(rows){
 }
 
 /* ═══════ MATRIZ RTE TO ═══════ */
+/* Clave de vehículo tolerante: sin acentos, sin espacios, en mayúsculas.
+   Se usa igual en la matriz y en la planificación para que el cruce no falle
+   por un espacio o un guion de más. */
+function vehKey(s){ return cleanStr(s).replace(/[\s_.\-]+/g,''); }
 function buildConvMap(rows){
   const map={}; if(!rows||!rows.length)return map;
-  const cVini=findCol(rows[0],['v inicial','v_inicial','veh inicial','veh_inicial','vehículo inicial','vehiculo inicial']);
-  const cVfin=findCol(rows[0],['v final','v_final','veh final','veh_final','vehículo final','vehiculo final']);
-  rows.forEach(r=>{ const a=r[cVini]; if(a)map[String(a).trim().toUpperCase()]=String(r[cVfin]||'').trim().toUpperCase(); });
+  const norm=s=>cleanStr(s).replace(/[_.\-]+/g,' ').replace(/\s+/g,' ').trim();
+  const keys=Object.keys(rows[0]);
+  const pick=(...pats)=>keys.find(k=>pats.some(p=>norm(k)===p))||keys.find(k=>pats.some(p=>norm(k).includes(p)))||null;
+  const cVini=pick('V INICIAL','VEH INICIAL','VEHICULO INICIAL','RUTA INICIAL','VEHICULO ORIGEN','INICIAL');
+  const cVfin=pick('V FINAL','VEH FINAL','VEHICULO FINAL','RUTA FINAL','VEHICULO DESTINO','FINAL');
+  if(!cVini||!cVfin)return map;
+  rows.forEach(r=>{
+    const a=vehKey(r[cVini]);
+    const b=String(r[cVfin]==null?'':r[cVfin]).trim().toUpperCase();
+    if(!a||!b)return;
+    if(a.includes('INICIAL')||norm(b).includes('FINAL'))return; // encabezado repetido
+    map[a]=b;
+  });
   return map;
 }
+/* VEH FINAL = el de la MATRIZ; si el vehículo no está en la matriz se deja el de PLANIFICACIÓN. */
 function applyMatriz(stops,convMap){
-  stops.forEach(s=>{ s.vehFinal=(convMap&&convMap[s.vehInicial])||s.vehInicial; });
+  stops.forEach(s=>{ s.vehFinal=(convMap&&convMap[vehKey(s.vehInicial)])||s.vehInicial; });
 }
 
 /* ═══════ BUILD + PERSIST ═══════ */
-function buildPlan(planRows,matrizRows){
-  const stops=parsePlan(planRows);
-  applyMatriz(stops,buildConvMap(matrizRows));
+function rebuildPlanVehicles(p){
   const vehicles={};
-  stops.forEach(s=>{ const v=vehicles[s.vehFinal]=vehicles[s.vehFinal]||{vehFinal:s.vehFinal,vehIniciales:new Set(),stopCount:0};
+  p.stops.forEach(s=>{ const v=vehicles[s.vehFinal]=vehicles[s.vehFinal]||{vehFinal:s.vehFinal,vehIniciales:new Set(),stopCount:0};
     v.vehIniciales.add(s.vehInicial); v.stopCount++; });
   Object.values(vehicles).forEach(v=>v.vehIniciales=[...v.vehIniciales]);
-  return{ savedAt:new Date().toISOString(), stops, vehicles };
+  p.vehicles=vehicles;
+  return p;
+}
+function buildPlan(planRows,matrizRows){
+  const stops=parsePlan(planRows);
+  const convMap=buildConvMap(matrizRows);
+  applyMatriz(stops,convMap);
+  return rebuildPlanVehicles({ savedAt:new Date().toISOString(), stops, vehicles:{}, convMap });
 }
 function savePlan(p){
   try{ localStorage.setItem(PLAN_KEY,LZString.compressToUTF16(JSON.stringify(p))); }
@@ -2183,7 +2204,27 @@ function renderConfig(){
     }
   });
   wireUpload('upPlan',rows=>{ _planRows=rows; });
-  wireUpload('upMatriz',rows=>{ _matrizRows=rows; });
+  wireUpload('upMatriz',rows=>{
+    _matrizRows=rows;
+    const cm=buildConvMap(rows);
+    const n=Object.keys(cm).length;
+    if(!n){ showToast('Matriz sin columnas VEH INICIAL / VEH FINAL','warn'); return; }
+    // Si ya hay un plan cargado, se le re-aplica la matriz sin tener que volver a subir la planificación
+    if(plan){
+      plan.convMap=cm;
+      applyMatriz(plan.stops,cm);
+      rebuildPlanVehicles(plan);
+      savePlan(plan);
+      if(typeof updatePlanStatus==='function')updatePlanStatus();
+      updateBadges();
+      const ps=document.getElementById('planSummary');
+      if(ps)ps.textContent=`${plan.stops.length} paradas · ${Object.keys(plan.vehicles).length} vehículos (matriz aplicada)`;
+      if(switchTab._current)switchTab(switchTab._current);
+      showToast(`Matriz aplicada · ${n} conversiones`,'ok');
+    } else {
+      showToast(`Matriz cargada · ${n} conversiones`,'ok');
+    }
+  });
   wireUpload('upReporte', rows => {
     _csvRows = rows;
     _timingData = buildTimingData(rows);
@@ -2467,6 +2508,14 @@ test('applyMatriz fallback a vehInicial',()=>{
   const stops=[{vehInicial:'VEH01',vehFinal:''},{vehInicial:'VEH09',vehFinal:''}];
   applyMatriz(stops,{'VEH01':'VEH50'}); assertEq(stops.map(s=>s.vehFinal),['VEH50','VEH09']);
 });
+test('buildConvMap acepta VEH INICIAL / VEH FINAL',()=>{
+  const m=buildConvMap([{'VEH INICIAL':'veh 01','VEH FINAL':'MONO05'},{'VEH INICIAL':'VEH_02','VEH FINAL':''}]);
+  assertEq(m['VEH01'],'MONO05'); assertEq(m['VEH02'],undefined);
+});
+test('vehSortKey ordena natural',()=>{
+  const a=['VEH10','VEH2','MINI01'].sort((x,y)=>vehSortKey(x).localeCompare(vehSortKey(y)));
+  assertEq(a,['MINI01','VEH2','VEH10']);
+});
 test('buildPlan agrega vehicles',()=>{
   const p=buildPlan([{'Vehículo':'VEH01','Título':'ISO1','Latitud':'-33.4','Longitud':'-70.5','ETA':'09:00:00'}],[{'V Inicial':'VEH01','V Final':'VEH50'}]);
   assertEq(p.stops.length,1); assertEq(p.stops[0].vehFinal,'VEH50');
@@ -2545,23 +2594,32 @@ window.addEventListener('DOMContentLoaded',()=>{
   },8000);
 });
 
+/* Orden natural: VEH2 antes que VEH10, MINI01 antes que MONO01. */
+function vehSortKey(name) {
+  return String(name || '').toUpperCase().replace(/\d+/g, m => m.padStart(8, '0'));
+}
 function buildGraficoData() {
   const kpi = hasData() ? getKPI() : null;
   if (!kpi) return [];
   return Object.values(kpi.vehicles)
-    .map(v => ({
-      patente: dispName(v),
-      altName: _nameMode === 'pat' ? v.vehFinal : (v.patente || ''),
-      Terminado: v.terminados,
-      'En Ruta': v.enruta,
-      Pendiente: v.pendientes + (v.rebajadas || 0),
-      total: v.total,
-      avance: v.avance,
-      dummy: 0.05,
-      region: v.region || ''
-    }))
+    .map(v => {
+      // Vehículo de la MATRIZ (VEH FINAL); si no está en la matriz queda el de PLANIFICACIÓN
+      const vehMatriz = v.vehFinal || v.patente || '—';
+      return {
+        patente: (_nameMode === 'pat' && v.patente) ? v.patente : vehMatriz,
+        altName: _nameMode === 'pat' ? vehMatriz : (v.patente || ''),
+        vehMatriz,
+        Terminado: v.terminados,
+        'En Ruta': v.enruta,
+        Pendiente: v.pendientes + (v.rebajadas || 0),
+        total: v.total,
+        avance: v.avance,
+        dummy: 0.05,
+        region: v.region || ''
+      };
+    })
     .filter(d => d.total > 0)
-    .sort((a, b) => b.total - a.total);
+    .sort((a, b) => vehSortKey(a.vehMatriz).localeCompare(vehSortKey(b.vehMatriz)));
 }
 
 function renderGrafico() {
