@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Incidencias</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#FAFAF9;--bgCard:#FFFFFF;--bgCardAlt:rgba(0,0,0,0.026);--bgHover:rgba(0,0,0,0.042);
+  --text:#18181B;--textSub:#52525B;--textFaint:#A1A1AA;
+  --border:rgba(0,0,0,0.09);--borderSoft:rgba(0,0,0,0.06);
+  --blue:#2563EB;--red:#DC2626;--green:#16A34A;--orange:#EA580C;
+  --pasteBlue:#EFF6FF;--pasteRed:#FEF2F2;--pasteGray:#F4F4F5;--pasteOrange:#FFF7ED;
+  --font-base:'Plus Jakarta Sans','Helvetica Neue',system-ui,-apple-system,sans-serif;
+  --font-mono:'Geist Mono','JetBrains Mono',ui-monospace,SFMono-Regular,monospace;
+  --r-xs:2px;--r-sm:4px;--r-md:6px;--r-lg:8px;
+  --shadow-xs:0 1px 2px rgba(0,0,0,0.04);--shadow-md:0 2px 8px rgba(0,0,0,0.06);
+  --t-fast:0.12s ease;
+}
+body.dark{
+  --bg:#18181B;--bgCard:#1F1F23;--bgCardAlt:rgba(255,255,255,0.04);--bgHover:rgba(255,255,255,0.07);
+  --text:#FAFAFA;--textSub:#A1A1AA;--textFaint:#71717A;
+  --border:rgba(255,255,255,0.12);--borderSoft:rgba(255,255,255,0.07);
+  --pasteBlue:rgba(37,99,235,0.14);--pasteRed:rgba(220,38,38,0.14);
+  --pasteGray:rgba(255,255,255,0.06);--pasteOrange:rgba(234,88,12,0.14);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-base);font-size:12px;line-height:1.55;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:rgba(125,125,125,0.35);border-radius:3px}
+h1{font-size:17px;font-weight:700;letter-spacing:-0.01em}
+h3{font-size:12px;font-weight:600}
+.num{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.text-xs{font-size:10px;color:var(--textFaint)}
+.text-sm{font-size:11px;color:var(--textSub)}
+.section-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--textFaint)}
+
+.header{background:var(--bgCard);border-bottom:1px solid var(--border);box-shadow:var(--shadow-xs);position:sticky;top:0;z-index:100}
+.header-top{display:flex;align-items:center;justify-content:space-between;padding:0 16px;height:46px;gap:12px}
+.header-brand{font-size:13px;font-weight:700;letter-spacing:-0.01em;white-space:nowrap}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 12px;border:1px solid transparent;border-radius:var(--r-md);font-family:var(--font-base);font-size:11px;font-weight:500;line-height:1;cursor:pointer;outline:none;white-space:nowrap;transition:background var(--t-fast),transform .1s ease}
+.btn:hover:not(:disabled){transform:translateY(-1px)}
+.btn:disabled{opacity:.32;cursor:not-allowed}
+.btn-primary{background:#18181B;color:#fff}
+body.dark .btn-primary{background:#FAFAFA;color:#18181B}
+.btn-secondary{background:var(--bgCardAlt);color:var(--text);border-color:var(--border)}
+.btn-secondary:hover:not(:disabled){background:var(--bgHover)}
+.btn-sm{padding:3px 8px;font-size:10px}
+
+.card{background:var(--bgCard);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden}
+.card-header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--borderSoft);background:var(--bgCardAlt)}
+.card-body{padding:12px}
+
+.upload-zone{border:1.5px dashed var(--border);border-radius:var(--r-lg);padding:26px 18px;text-align:center;cursor:pointer;background:var(--bgCard);transition:border-color var(--t-fast),background var(--t-fast)}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--blue);background:var(--pasteBlue)}
+.upload-zone.loaded{border-style:solid;border-color:rgba(22,163,74,.4);background:var(--bgCard)}
+.upload-zone input{display:none}
+.uz-title{font-size:12px;font-weight:600;margin-bottom:3px}
+
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.stat-chip{display:flex;align-items:baseline;gap:5px;padding:5px 10px;border:1px solid var(--border);border-radius:99px;background:var(--bgCard)}
+.stat-chip-val{font-family:var(--font-mono);font-size:13px;font-weight:700}
+.stat-chip-val.red{color:var(--red)}
+.stat-chip-val.orange{color:var(--orange)}
+.stat-chip-lbl{font-size:10px;color:var(--textFaint)}
+
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.filters input[type=search],.filters select{padding:5px 8px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:11px;font-family:var(--font-base);background:var(--bgCard);color:var(--text);outline:none}
+.filters input[type=search]{min-width:200px;flex:1}
+.filters select:focus,.filters input:focus{border-color:var(--blue)}
+
+.chip-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.chip-row .section-label{margin-right:2px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:var(--bgCard);color:var(--textFaint);cursor:pointer;font-family:var(--font-base);transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast)}
+.chip:hover{background:var(--bgHover);color:var(--textSub)}
+.chip.active{color:var(--text);border-color:var(--text);background:var(--bgHover)}
+.chip.active.chip-red{color:var(--red);border-color:var(--red);background:var(--pasteRed)}
+.chip.active.chip-orange{color:var(--orange);border-color:var(--orange);background:var(--pasteOrange)}
+.chip-count{font-family:var(--font-mono);font-size:9px;opacity:.75}
+.chip:disabled{opacity:.35;cursor:not-allowed}
+
+.pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap}
+.pill-gray{background:var(--pasteGray);color:var(--textSub)}
+.pill-red{background:var(--pasteRed);color:var(--red)}
+.pill-orange{background:var(--pasteOrange);color:var(--orange)}
+.pill-blue{background:var(--pasteBlue);color:var(--blue)}
+
+.inc-group{display:flex;flex-direction:column;padding:0 12px}
+.inc-row{padding:10px 0;border-bottom:1px solid var(--borderSoft)}
+.inc-row:last-child{border-bottom:none}
+.inc-photo{max-width:200px;border-radius:var(--r-sm);margin-top:6px;border:1px solid var(--border);display:block;cursor:pointer}
+.photo-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.photo-strip .inc-photo{max-width:130px;max-height:130px;object-fit:cover;margin-top:0}
+.veh-note{width:200px;flex:none;padding:2px 6px;border:1px solid var(--border);border-radius:var(--r-xs);font-size:10px;background:transparent;color:var(--text);outline:none;font-family:var(--font-base)}
+
+.empty-state{text-align:center;padding:48px 20px;color:var(--textFaint)}
+.empty-title{font-size:13px;font-weight:600;color:var(--textSub);margin-bottom:4px}
+
+#imgModal{position:fixed;inset:0;z-index:2500;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.85)}
+.img-overlay-content{position:relative;padding:8px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.img-overlay-close{position:absolute;top:-14px;right:-14px;width:30px;height:30px;border-radius:50%;background:#fff;border:none;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;font-weight:700;z-index:2}
+.img-overlay-nav{display:flex;align-items:center;gap:14px}
+.img-nav-btn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;cursor:pointer;font-size:16px}
+.img-nav-count{color:#fff;font-size:12px;font-weight:700;font-family:var(--font-mono)}
+
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(14px);background:#18181B;color:#fff;padding:8px 16px;border-radius:var(--r-md);font-size:11px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;z-index:3000}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.ok{background:#16A34A}#toast.error{background:#DC2626}
+</style>
+</head>
+<body>
+
+<div class="header"><div class="header-top">
+  <span class="header-brand">Incidencias · Reporte Geosort
+    <span class="pill pill-blue" style="margin-left:6px;font-weight:600">v2 · motivos múltiples</span>
+  </span>
+  <div style="display:flex;gap:6px">
+    <button class="btn btn-secondary btn-sm" id="btnTheme">Oscuro</button>
+    <button class="btn btn-secondary btn-sm" id="btnTsv" disabled>Copiar TSV</button>
+    <button class="btn btn-primary btn-sm" id="btnXlsx" disabled>Exportar XLSX</button>
+  </div>
+</div></div>
+
+<div class="wrap">
+  <div id="upZone" class="upload-zone">
+    <input type="file" accept=".csv,.txt,.xlsx,.xls">
+    <div class="uz-title">Cargar Reporte Geosort</div>
+    <div class="text-xs" id="upName">Arrastra el archivo aquí o haz clic · .xlsx o .csv</div>
+    <div class="text-xs" id="upBadge" style="margin-top:4px"></div>
+  </div>
+
+  <div id="statsRow" class="stats" style="display:none"></div>
+  <div id="filtersRow" class="filters" style="display:none"></div>
+  <div id="incRoot"></div>
+</div>
+
+<div id="imgModal"></div>
+<div id="toast"></div>
+
+<script>
+/* ═══════ ESTADO ═══════ */
+let _rows = null;        // filas crudas del reporte
+let _incidencias = [];   // incidencias ya agrupadas por ISO
+let _vehNotes = JSON.parse(localStorage.getItem('inc_veh_notes') || '{}');
+/* motivo3 y motivo2 son conjuntos: vacío significa "todos" */
+let _filters = { q:'', region:'', empresa:'', motivo3:new Set(), motivo2:new Set() };
+let _m3Vals = [], _m2Vals = [];
+function resetFilters(){ _filters={ q:'', region:'', empresa:'', motivo3:new Set(), motivo2:new Set() }; }
+
+/* ═══════ UTILIDADES ═══════ */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function showToast(msg,type='',ms=2200){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='show '+type;
+  clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.className='',ms);
+}
+/* Lectura tolerante de columnas: ignora mayúsculas, acentos, espacios y guiones bajos.
+   El Reporte Geosort escribe "Motivonoentrega" y "Comentarionoentrega", sin espacios. */
+function normKey(s){ return String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[\s_.\-]/g,''); }
+function keyOf(row,...names){
+  const keys=Object.keys(row);
+  for(const n of names){
+    const t=normKey(n);
+    const k=keys.find(k=>normKey(k)===t) || keys.find(k=>normKey(k).includes(t));
+    if(k!==undefined) return row[k];
+  }
+  return null;
+}
+function txt(row,...names){ return String(keyOf(row,...names)||'').trim(); }
+/* Orden natural: VEH2 antes que VEH10 */
+function sortKey(s){ return String(s||'').toUpperCase().replace(/\d+/g,m=>m.padStart(8,'0')); }
+
+/* ═══════ MOTIVOS (misma clasificación que MONITOREORUTAS) ═══════ */
+function getMotivo3(raw){
+  if(!raw||!raw.trim())return'Transporte No Gestiona';
+  const m=raw.toUpperCase().trim();
+  if(m.includes('SIN MORADOR')||m.includes('MORADOR'))return'Sin Moradores';
+  if(m.includes('DIRECCI')||m.includes('SIN INFORMACI'))return'Problema de Dirección';
+  if(m.includes('SINIESTRO'))return'Siniestro En Calle';
+  if(m.includes('PRODUCTO NO CARGADO')||m.includes('NO CARGADO'))return'Producto No Cargado';
+  if(m.includes('RECHAZ'))return'Cliente Rechaza';
+  return'Transporte No Gestiona';
+}
+function getMotivo2(m3){ return(m3==='Sin Moradores'||m3==='Problema de Dirección'||m3==='Cliente Rechaza')?'Cliente':'Transporte'; }
+function normEstado(e){
+  const s=(e||'').toLowerCase().replace(/[\s_-]/g,'');
+  if(/terminado|complet|entregado|success|delivered/.test(s))return'terminado';
+  if(/enruta|inroute|inprogress|dispatched/.test(s))return'enruta';
+  if(/pendiente|pending|failed|noentregado|notdelivered/.test(s))return'pendiente';
+  return'';
+}
+
+/* ═══════ FOTOS ═══════ */
+const PHOTO_FALLBACK='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="100%" height="100%" fill="#1f1f1f"/><text x="50%" y="50%" fill="#999" font-size="13" text-anchor="middle" dominant-baseline="middle">Foto no disponible</text></svg>');
+function directPhotoUrl(url){
+  if(!url)return'';
+  const m=url.match(/storage\.googleapis\.com\/([^/]+)\/(.+)/)||url.match(/storage\.cloud\.google\.com\/([^/]+)\/(.+)/);
+  return m?`https://storage.googleapis.com/${m[1]}/${m[2]}`:url;
+}
+function parsePhotoUrls(raw){
+  if(!raw)return[];
+  return String(raw).split(',')
+    .map(s=>s.trim().replace(/^[\[\]"']+|[\[\]"']+$/g,'').trim())
+    .filter(s=>s.startsWith('http'))
+    .map(directPhotoUrl);
+}
+function photoErr(img){ img.onerror=null; img.src=PHOTO_FALLBACK; }
+function photoThumbs(urls,incIdx){
+  if(!urls.length)return'';
+  return '<div class="photo-strip">'+urls.map((u,i)=>
+    `<img class="inc-photo" src="${esc(u)}" onclick="openPhotos(${incIdx},${i})" onerror="photoErr(this)" loading="lazy" alt="foto ${i+1}">`
+  ).join('')+'</div>';
+}
+let _imgModal={images:[],idx:0};
+function openPhotos(incIdx,startIdx){
+  const imgs=_incidencias[incIdx]?_incidencias[incIdx].fotos:[];
+  if(!imgs.length)return;
+  _imgModal={images:imgs,idx:Math.max(0,Math.min(startIdx||0,imgs.length-1))};
+  renderImgModal();
+}
+function imgModalStep(d){
+  const n=_imgModal.images.length; if(!n)return;
+  _imgModal.idx=(_imgModal.idx+d+n)%n; renderImgModal();
+}
+function renderImgModal(){
+  const m=document.getElementById('imgModal');
+  const{images,idx}=_imgModal;
+  if(!images.length){ closeImgModal(); return; }
+  const nav=images.length>1?`<div class="img-overlay-nav">
+      <button class="img-nav-btn" id="imgPrev">◀</button>
+      <span class="img-nav-count">${idx+1} / ${images.length}</span>
+      <button class="img-nav-btn" id="imgNext">▶</button>
+    </div>`:'';
+  m.innerHTML=`<div class="img-overlay-content">
+    <button class="img-overlay-close" id="imgClose">✕</button>
+    <img id="imgMain" alt="foto" style="max-width:90vw;max-height:82vh;border-radius:4px;display:block;background:#111">
+    ${nav}
+  </div>`;
+  const img=m.querySelector('#imgMain');
+  img.onerror=()=>photoErr(img);
+  img.src=images[idx];
+  m.querySelector('#imgClose').onclick=closeImgModal;
+  if(images.length>1){
+    m.querySelector('#imgPrev').onclick=()=>imgModalStep(-1);
+    m.querySelector('#imgNext').onclick=()=>imgModalStep(1);
+  }
+  m.style.display='flex';
+  m.onclick=e=>{ if(e.target===m)closeImgModal(); };
+}
+function closeImgModal(){ const m=document.getElementById('imgModal'); m.style.display='none'; m.innerHTML=''; _imgModal={images:[],idx:0}; }
+document.addEventListener('keydown',e=>{
+  if(!_imgModal.images.length)return;
+  if(e.key==='Escape')closeImgModal();
+  else if(e.key==='ArrowLeft')imgModalStep(-1);
+  else if(e.key==='ArrowRight')imgModalStep(1);
+});
+
+/* ═══════ LECTURA DEL ARCHIVO ═══════ */
+function detectSep(line){ const s=(line.match(/;/g)||[]).length, c=(line.match(/,/g)||[]).length; return s>=c?';':','; }
+function parseRow(line,sep){
+  const out=[];let cur='',q=false;
+  for(let i=0;i<line.length;i++){const ch=line[i];
+    if(ch==='"'){ if(q&&line[i+1]==='"'){cur+='"';i++;} else q=!q; }
+    else if(ch===sep&&!q){ out.push(cur);cur=''; } else cur+=ch; }
+  out.push(cur); return out.map(s=>s.trim());
+}
+function readFile(file){
+  return new Promise((resolve,reject)=>{
+    const name=file.name.toLowerCase(); const fr=new FileReader();
+    fr.onerror=()=>reject(new Error('lectura'));
+    if(name.endsWith('.csv')||name.endsWith('.txt')){
+      fr.onload=()=>{
+        const text=String(fr.result).replace(/^﻿/,'');
+        const lines=text.split(/\r?\n/).filter(l=>l.trim());
+        if(!lines.length)return resolve([]);
+        const sep=detectSep(lines[0]); const headers=parseRow(lines[0],sep);
+        resolve(lines.slice(1).map(l=>{ const c=parseRow(l,sep); const o={}; headers.forEach((h,i)=>o[h]=c[i]!=null?c[i]:''); return o; }));
+      };
+      fr.readAsText(file,'UTF-8');
+    } else {
+      fr.onload=()=>{
+        const wb=XLSX.read(new Uint8Array(fr.result),{type:'array'});
+        resolve(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}));
+      };
+      fr.readAsArrayBuffer(file);
+    }
+  });
+}
+
+/* ═══════ CONSTRUCCIÓN DE INCIDENCIAS ═══════ */
+/* Una incidencia = una ISO pendiente con motivo de no entrega.
+   El reporte trae una fila por LPN, así que se agrupan por ISO. */
+function buildIncidencias(rows){
+  const byIso=new Map();
+  rows.forEach(row=>{
+    const com=txt(row,'Commerce').toUpperCase();
+    if(com && !com.startsWith('I'))return;
+    if(normEstado(txt(row,'Estado'))!=='pendiente')return;
+    const motivoRaw=txt(row,'MotivoNoEntrega','Motivo');
+    if(!motivoRaw)return;
+
+    // Unas pocas filas llegan sin ParentOrder: ahí el identificador es la suborden
+    const parent=txt(row,'ParentOrder');
+    const sub=txt(row,'Suborden')||txt(row,'Do');
+    const iso=parent||sub;
+    const patente=txt(row,'Patente');
+    const lpn=txt(row,'LPN');
+    const k=iso||`${patente}|${lpn}|${motivoRaw}`;
+
+    let o=byIso.get(k);
+    if(!o){
+      const m3=getMotivo3(motivoRaw);
+      o={ iso:iso||'—', sinIso:!parent, patente, empresa:txt(row,'Empresa'), region:txt(row,'Region'),
+          ct:txt(row,'Ct'), direccion:txt(row,'Direccion'), localidad:txt(row,'Localidad'),
+          conductor:txt(row,'Drivername'), fecha:txt(row,'Fechapactada'),
+          motivoRaw, motivo3:m3, motivo2:getMotivo2(m3),
+          comentario:txt(row,'ComentarioNoEntrega','Comentario'),
+          lpns:new Set(), fotos:[] };
+      byIso.set(k,o);
+    }
+    if(lpn)o.lpns.add(lpn);
+    parsePhotoUrls(txt(row,'ImageUrl','Foto')).forEach(u=>{ if(!o.fotos.includes(u))o.fotos.push(u); });
+    if(!o.comentario)o.comentario=txt(row,'ComentarioNoEntrega','Comentario');
+  });
+  return [...byIso.values()].map(o=>({...o,lpns:[...o.lpns]}));
+}
+
+/* ═══════ FILTROS ═══════ */
+/* Pasa los filtros que no son de motivo: sirve para contar cada motivo en las píldoras */
+function passesBase(r){
+  if(_filters.region && r.region!==_filters.region)return false;
+  if(_filters.empresa && r.empresa!==_filters.empresa)return false;
+  const q=_filters.q.trim().toLowerCase();
+  if(!q)return true;
+  return [r.iso,r.patente,r.empresa,r.direccion,r.localidad,r.comentario,r.motivoRaw,r.conductor,r.lpns.join(' ')]
+    .join(' ').toLowerCase().includes(q);
+}
+function filtered(){
+  return _incidencias.filter(r=>{
+    if(!passesBase(r))return false;
+    if(_filters.motivo3.size && !_filters.motivo3.has(r.motivo3))return false;
+    if(_filters.motivo2.size && !_filters.motivo2.has(r.motivo2))return false;
+    return true;
+  });
+}
+function uniqueVals(field){ return [...new Set(_incidencias.map(r=>r[field]).filter(Boolean))].sort(); }
+function setFilter(k,v){ _filters[k]=v; render(); }
+
+/* Selección múltiple de motivos: se elige uno o varios; ninguno seleccionado muestra todos */
+function toggleMotivo(which,i){
+  const v=(which==='motivo3'?_m3Vals:_m2Vals)[i];
+  const s=_filters[which];
+  if(s.has(v))s.delete(v); else s.add(v);
+  render();
+}
+function clearMotivos(which){ _filters[which].clear(); render(); }
+
+function renderFilters(){
+  const el=document.getElementById('filtersRow');
+  const sel=(k,label,vals)=>`<select onchange="setFilter('${k}',this.value)">
+      <option value="">${label}</option>
+      ${vals.map(v=>`<option value="${esc(v)}"${_filters[k]===v?' selected':''}>${esc(v)}</option>`).join('')}
+    </select>`;
+
+  _m3Vals=uniqueVals('motivo3');
+  _m2Vals=uniqueVals('motivo2');
+  const base=_incidencias.filter(passesBase);
+  const cnt3=v=>base.filter(r=>r.motivo3===v&&(!_filters.motivo2.size||_filters.motivo2.has(r.motivo2))).length;
+  const cnt2=v=>base.filter(r=>r.motivo2===v&&(!_filters.motivo3.size||_filters.motivo3.has(r.motivo3))).length;
+
+  const chips=(which,vals,count,extraClass)=>vals.map((v,i)=>{
+    const on=_filters[which].has(v), n=count(v);
+    return `<button class="chip${on?' active':''}${extraClass?' '+extraClass:''}"${!n&&!on?' disabled':''}
+      onclick="toggleMotivo('${which}',${i})">${esc(v)}<span class="chip-count">${n}</span></button>`;
+  }).join('');
+
+  el.innerHTML=`
+    <input type="search" placeholder="Buscar ISO, LPN, patente, dirección…" value="${esc(_filters.q)}"
+      oninput="_filters.q=this.value;render()">
+    ${sel('region','Todas las regiones',uniqueVals('region'))}
+    ${sel('empresa','Todas las empresas',uniqueVals('empresa'))}
+    <button class="btn btn-secondary btn-sm" onclick="resetFilters();render()">Limpiar todo</button>
+    <div class="chip-row" style="margin-top:4px">
+      <span class="section-label">Motivo 3</span>
+      <button class="chip${_filters.motivo3.size?'':' active'}" onclick="clearMotivos('motivo3')">Todos<span class="chip-count">${base.filter(r=>!_filters.motivo2.size||_filters.motivo2.has(r.motivo2)).length}</span></button>
+      ${chips('motivo3',_m3Vals,cnt3,'chip-red')}
+    </div>
+    <div class="chip-row">
+      <span class="section-label">Motivo 2</span>
+      <button class="chip${_filters.motivo2.size?'':' active'}" onclick="clearMotivos('motivo2')">Todos<span class="chip-count">${base.filter(r=>!_filters.motivo3.size||_filters.motivo3.has(r.motivo3)).length}</span></button>
+      ${chips('motivo2',_m2Vals,cnt2,'chip-orange')}
+    </div>`;
+  el.style.display='flex';
+}
+
+function renderStats(list){
+  const el=document.getElementById('statsRow');
+  const vehs=new Set(list.map(r=>r.patente||'—')).size;
+  const lpns=list.reduce((a,r)=>a+r.lpns.length,0);
+  const fotos=list.reduce((a,r)=>a+r.fotos.length,0);
+  const cliente=list.filter(r=>r.motivo2==='Cliente').length;
+  el.innerHTML=`
+    <span class="stat-chip"><span class="stat-chip-val red">${list.length}</span><span class="stat-chip-lbl">Incidencias</span></span>
+    <span class="stat-chip"><span class="stat-chip-val">${lpns}</span><span class="stat-chip-lbl">LPNs</span></span>
+    <span class="stat-chip"><span class="stat-chip-val">${vehs}</span><span class="stat-chip-lbl">Vehículos</span></span>
+    <span class="stat-chip"><span class="stat-chip-val orange">${cliente}</span><span class="stat-chip-lbl">Motivo cliente</span></span>
+    <span class="stat-chip"><span class="stat-chip-val">${list.length-cliente}</span><span class="stat-chip-lbl">Motivo transporte</span></span>
+    <span class="stat-chip"><span class="stat-chip-val">${fotos}</span><span class="stat-chip-lbl">Fotos</span></span>`;
+  el.style.display='flex';
+}
+
+/* ═══════ RENDER ═══════ */
+function setVehNote(veh,val){
+  _vehNotes[veh]=val;
+  localStorage.setItem('inc_veh_notes',JSON.stringify(_vehNotes));
+}
+function render(){
+  const el=document.getElementById('incRoot');
+  if(!_rows){ el.innerHTML=''; return; }
+  renderFilters();
+  const list=filtered();
+  renderStats(list);
+  if(!list.length){
+    el.innerHTML='<div class="empty-state"><div class="empty-title">Sin incidencias</div><div class="empty-body text-sm">No hay paradas rebajadas que cumplan el filtro.</div></div>';
+    return;
+  }
+  const byVeh={};
+  list.forEach(r=>{ const k=r.patente||'—'; (byVeh[k]=byVeh[k]||[]).push(r); });
+  const groups=Object.keys(byVeh).sort((a,b)=>sortKey(a).localeCompare(sortKey(b))).map(veh=>{
+    const items=byVeh[veh].sort((a,b)=>a.iso.localeCompare(b.iso));
+    const empresa=items[0].empresa, region=items[0].region;
+    const rows=items.map(r=>{
+      const idx=_incidencias.indexOf(r);
+      return `<div class="inc-row">
+        <div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;margin-bottom:3px">
+          <span class="num" style="font-weight:700">${esc(r.iso)}</span>
+          ${r.sinIso?'<span class="pill pill-gray">suborden</span>':''}
+          <span class="pill pill-red">${esc(r.motivo3)}</span>
+          <span class="pill ${r.motivo2==='Cliente'?'pill-orange':'pill-gray'}">${esc(r.motivo2)}</span>
+          ${r.lpns.length?`<span class="pill pill-blue">${r.lpns.length} LPN</span>`:''}
+          ${r.ct?`<span class="text-xs">${esc(r.ct)}</span>`:''}
+        </div>
+        ${r.motivoRaw?`<div class="text-sm" style="margin-bottom:2px">${esc(r.motivoRaw)}</div>`:''}
+        ${r.comentario?`<div class="text-xs">${esc(r.comentario)}</div>`:''}
+        ${r.direccion?`<div class="text-xs">${esc(r.direccion)}${r.localidad?' · '+esc(r.localidad):''}</div>`:''}
+        ${photoThumbs(r.fotos,idx)}
+      </div>`;
+    }).join('');
+    return `<div class="card" style="margin-bottom:12px">
+      <div class="card-header">
+        <h3>${esc(veh)}</h3>
+        <span class="text-xs" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(empresa||'—')}${region?' · '+esc(region):''}</span>
+        <input class="veh-note" value="${esc(_vehNotes[veh]||'')}" placeholder="Nota para este vehículo…"
+          onchange="setVehNote('${esc(veh).replace(/'/g,"\\'")}',this.value)">
+        <span class="text-xs">${items.length} rebajada${items.length>1?'s':''}</span>
+      </div>
+      <div class="inc-group">${rows}</div>
+    </div>`;
+  }).join('');
+  el.innerHTML=`<div style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <h1>Incidencias · ${list.length}</h1>
+      <span class="text-xs">${Object.keys(byVeh).length} vehículos</span>
+    </div>${groups}`;
+}
+
+/* ═══════ EXPORTES ═══════ */
+function exportRows(){
+  return filtered().map(r=>({
+    'ISO':r.iso,'Sin ISO':r.sinIso?'Sí':'','Patente':r.patente,'Empresa':r.empresa,'Región':r.region,'CT':r.ct,
+    'Fecha pactada':r.fecha,'Motivo 3':r.motivo3,'Motivo 2':r.motivo2,'Motivo original':r.motivoRaw,
+    'Comentario':r.comentario,'Dirección':r.direccion,'Localidad':r.localidad,
+    'Conductor':r.conductor,'LPNs':r.lpns.join(', '),'N° LPN':r.lpns.length,
+    'Fotos':r.fotos.length,'Nota vehículo':_vehNotes[r.patente]||''
+  }));
+}
+function copyTSV(){
+  const rows=exportRows();
+  if(!rows.length)return showToast('Nada que copiar','error');
+  const heads=Object.keys(rows[0]);
+  const t=heads.join('\t')+'\n'+rows.map(r=>heads.map(h=>String(r[h]==null?'':r[h]).replace(/[\t\n\r]/g,' ')).join('\t')).join('\n');
+  navigator.clipboard?.writeText(t)
+    .then(()=>showToast(`${rows.length} incidencias copiadas`,'ok'))
+    .catch(()=>showToast('No se pudo copiar','error'));
+}
+function exportXLSX(){
+  const rows=exportRows();
+  if(!rows.length)return showToast('Nada que exportar','error');
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Incidencias');
+  XLSX.writeFile(wb,`Incidencias_${new Date().toISOString().slice(0,10)}.xlsx`);
+  showToast(`${rows.length} incidencias exportadas`,'ok');
+}
+
+/* ═══════ CARGA ═══════ */
+function wireUpload(){
+  const zone=document.getElementById('upZone'); const input=zone.querySelector('input');
+  zone.addEventListener('click',e=>{ if(e.target!==input)input.click(); });
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('drag');});
+  zone.addEventListener('dragleave',()=>zone.classList.remove('drag'));
+  zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('drag');if(e.dataTransfer.files[0])handle(e.dataTransfer.files[0]);});
+  input.addEventListener('change',()=>{ if(input.files[0])handle(input.files[0]); });
+  async function handle(f){
+    try{
+      const rows=await readFile(f);
+      _rows=rows;
+      _incidencias=buildIncidencias(rows);
+      resetFilters();
+      document.getElementById('upName').textContent=f.name;
+      document.getElementById('upBadge').textContent=`${rows.length} filas · ${_incidencias.length} incidencias`;
+      zone.classList.add('loaded');
+      document.getElementById('btnTsv').disabled=false;
+      document.getElementById('btnXlsx').disabled=false;
+      render();
+      showToast(`${_incidencias.length} incidencias encontradas`,'ok');
+    }catch(err){ showToast('Error leyendo '+f.name,'error'); }
+  }
+}
+
+/* ═══════ INICIO ═══════ */
+document.getElementById('btnTsv').onclick=copyTSV;
+document.getElementById('btnXlsx').onclick=exportXLSX;
+document.getElementById('btnTheme').onclick=function(){
+  document.body.classList.toggle('dark');
+  const d=document.body.classList.contains('dark');
+  this.textContent=d?'Claro':'Oscuro';
+  localStorage.setItem('inc_theme',d?'dark':'light');
+};
+if(localStorage.getItem('inc_theme')==='dark'){
+  document.body.classList.add('dark');
+  document.getElementById('btnTheme').textContent='Claro';
+}
+wireUpload();
+</script>
+</body>
+</html>
