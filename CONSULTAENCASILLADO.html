@@ -81,6 +81,8 @@ tr:hover td{background:var(--bgHover);}
         <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
       </label>
       <span class="pill" id="fileSummary">Sin datos</span>
+      <span class="pill" id="colSummary" style="display:none"></span>
+      <span class="pill" id="estadosSummary" style="display:none"></span>
     </div>
     <div class="field">
       <span class="field-label">Órdenes padre a consultar (una por línea, coma o espacio)</span>
@@ -95,7 +97,7 @@ tr:hover td{background:var(--bgHover);}
   <div class="card" id="resultsCard" style="overflow:hidden;">
     <div class="empty-state" id="emptyState">
       <div class="empty-title">Carga el archivo y pega las órdenes</div>
-      <div>El resultado será "Cumple" si todas las LPNs de la orden están en AVAILABLE_FOR_PICKUP o DELIVERED; cualquier otro estado devuelve "Pendiente Encasillado".</div>
+      <div>El resultado será "Cumple" si todas las LPNs de la orden están en AVAILABLE_FOR_PICKUP o DELIVERED; cualquier otro estado devuelve "Pendiente Encasillado". El estado se lee de la columna <b>Estado actual SKU/Package</b>.</div>
     </div>
     <div id="resultsWrap" style="display:none;">
       <div class="table-header">
@@ -103,7 +105,7 @@ tr:hover td{background:var(--bgHover);}
       </div>
       <div style="overflow:auto;max-height:600px;">
         <table>
-          <thead><tr><th>Orden padre</th><th style="width:80px">LPNs</th><th>Estados pendientes</th><th style="width:170px">Resultado</th></tr></thead>
+          <thead><tr><th>Orden padre</th><th style="width:80px">LPNs</th><th style="width:170px">Tienda retiro</th><th>Estados pendientes</th><th style="width:170px">Resultado</th></tr></thead>
           <tbody id="tbody"></tbody>
         </table>
       </div>
@@ -125,11 +127,13 @@ function showToast(msg){
   clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2500);
 }
 function cleanStr(s){ return s?String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim():''; }
-function getKey(row,name){
-  if(row[name]!==undefined)return row[name];
-  const target=cleanStr(name).replace(/\s/g,'');
-  const k=Object.keys(row).find(k=>cleanStr(k).replace(/\s/g,'')===target);
-  return k!==undefined?row[k]:undefined;
+/* Nombre de columna normalizado: sin acentos, espacios, guiones, puntos ni barras.
+   Así "Estado actual SKU/Package", "Estado_actual_SKU" y "estado package" se reconocen igual. */
+function normH(s){ return cleanStr(s).replace(/[\s_.\-\/]+/g,''); }
+function findCol(headers,names){
+  for(const n of names){ const t=normH(n); const k=headers.find(h=>normH(h)===t); if(k)return k; }
+  for(const n of names){ const t=normH(n); const k=headers.find(h=>normH(h).includes(t)); if(k)return k; }
+  return null;
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
@@ -144,21 +148,43 @@ function handleFile(e){
       const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{defval:''});
       if(!rows.length){ showToast('El archivo no tiene filas'); return; }
 
+      // Las columnas se resuelven una sola vez, tolerando cambios de formato
+      const headers=Object.keys(rows[0]);
+      const cOrden=findCol(headers,['Orden padre','Parent order','Orden']);
+      const cLpn  =findCol(headers,['LPN']);
+      const cEst  =findCol(headers,['Estado actual SKU/Package','Estado actual SKU','Estado actual Package','Estado package','Estado actual','Estado']);
+      const cTda  =findCol(headers,['Tienda retiro','Tienda']);
+      if(!cOrden||!cEst){
+        showToast('No encontré '+(!cOrden?'la orden padre':'la columna de estado'));
+        document.getElementById('fileSummary').textContent=`Columnas del archivo: ${headers.join(' · ')}`;
+        document.getElementById('btnQuery').disabled=true;
+        return;
+      }
+
       ordenes=new Map();
       let filas=0;
+      const vistos=new Set();
       rows.forEach(r=>{
-        const orden=String(getKey(r,'Orden padre')||'').trim();
+        const orden=String(r[cOrden]||'').trim();
         if(!orden)return;
-        const lpn=String(getKey(r,'LPN')||'').trim();
-        const estado=String(getKey(r,'Estado package')||'').trim().toUpperCase();
+        const lpn=cLpn?String(r[cLpn]||'').trim():'';
+        const estado=String(r[cEst]||'').trim().toUpperCase();
         const key=orden.toUpperCase();
-        if(!ordenes.has(key)) ordenes.set(key,{orden,lpns:new Map()});
-        // dedup por LPN (filas repetidas); LPN vacío se registra igual como pendiente
-        const lpnKey=lpn||('__SIN_LPN_'+ordenes.get(key).lpns.size);
-        ordenes.get(key).lpns.set(lpnKey,estado);
+        if(!ordenes.has(key)) ordenes.set(key,{orden,lpns:new Map(),tienda:''});
+        const o=ordenes.get(key);
+        if(cTda && !o.tienda) o.tienda=String(r[cTda]||'').trim();
+        // dedup por LPN (el archivo trae filas repetidas); LPN vacío se registra igual como pendiente
+        const lpnKey=lpn||('__SIN_LPN_'+o.lpns.size);
+        o.lpns.set(lpnKey,estado);
+        if(estado) vistos.add(estado);
         filas++;
       });
-      document.getElementById('fileSummary').textContent=`${filas} filas · ${ordenes.size} órdenes padre (hoja ${sheetName})`;
+      const nLpns=[...ordenes.values()].reduce((a,o)=>a+o.lpns.size,0);
+      document.getElementById('fileSummary').textContent=`${filas} filas · ${nLpns} LPNs · ${ordenes.size} órdenes padre (hoja ${sheetName})`;
+      const cs=document.getElementById('colSummary');
+      cs.textContent=`Estado desde "${cEst}"`; cs.style.display='';
+      const es=document.getElementById('estadosSummary');
+      es.textContent=[...vistos].sort().join(' · ')||'sin estados'; es.style.display='';
       document.getElementById('btnQuery').disabled=false;
       showToast(`✓ ${ordenes.size} órdenes padre indexadas`);
     }catch(err){ console.error(err); showToast('Error al leer el archivo'); }
@@ -175,6 +201,7 @@ function evaluarOrden(key){
   return {
     found:true,
     orden:entry.orden,
+    tienda:entry.tienda,
     totalLpns:entry.lpns.size,
     cumple:pendientes.length===0,
     pendientes:[...new Set(pendientes.map(e=>e||'(sin estado)'))]
@@ -189,10 +216,11 @@ function consultar(){
 
   lastResults=consultas.map(q=>{
     const r=evaluarOrden(q.toUpperCase());
-    if(!r.found) return {orden:q,totalLpns:'-',pendientes:'-',resultado:'No encontrada'};
+    if(!r.found) return {orden:q,totalLpns:'-',tienda:'-',pendientes:'-',resultado:'No encontrada'};
     return {
       orden:r.orden,
       totalLpns:r.totalLpns,
+      tienda:r.tienda||'—',
       pendientes:r.cumple?'—':r.pendientes.join(', '),
       resultado:r.cumple?'Cumple':'Pendiente Encasillado'
     };
@@ -203,7 +231,7 @@ function consultar(){
     const tag=r.resultado==='Cumple'?'<span class="tag tag-ok">✓ Cumple</span>'
       :r.resultado==='Pendiente Encasillado'?'<span class="tag tag-pend">⏳ Pendiente Encasillado</span>'
       :'<span class="tag tag-nf">✕ No encontrada</span>';
-    return `<tr><td class="orden">${esc(r.orden)}</td><td style="font-family:var(--font-mono)">${r.totalLpns}</td><td class="estados">${esc(r.pendientes)}</td><td>${tag}</td></tr>`;
+    return `<tr><td class="orden">${esc(r.orden)}</td><td style="font-family:var(--font-mono)">${r.totalLpns}</td><td class="estados">${esc(r.tienda)}</td><td class="estados">${esc(r.pendientes)}</td><td>${tag}</td></tr>`;
   }).join('');
 
   const nCumple=lastResults.filter(r=>r.resultado==='Cumple').length;
@@ -225,10 +253,10 @@ function buildOutlook(){
   const thS="border:1px solid black;font-weight:bold;font-family:Aptos,sans-serif;font-size:11pt;padding:4px 8px;text-align:center;color:black;background-color:#cbd5e1;";
   const tdS="border:1px solid black;font-family:Aptos,sans-serif;font-size:10pt;padding:4px 8px;text-align:center;color:black;";
   let html='<table style="border-collapse:collapse;font-family:Aptos,sans-serif;">';
-  html+=`<thead><tr><th style="${thS}">Orden padre</th><th style="${thS}">LPNs</th><th style="${thS}">Estados pendientes</th><th style="${thS}">Resultado</th></tr></thead><tbody>`;
+  html+=`<thead><tr><th style="${thS}">Orden padre</th><th style="${thS}">LPNs</th><th style="${thS}">Tienda retiro</th><th style="${thS}">Estados pendientes</th><th style="${thS}">Resultado</th></tr></thead><tbody>`;
   lastResults.forEach(r=>{
     const bg=r.resultado==='Cumple'?'#dcfce7':r.resultado==='Pendiente Encasillado'?'#ffedd5':'#fee2e2';
-    html+=`<tr style="background-color:${bg}"><td style="${tdS}text-align:left;">${esc(r.orden)}</td><td style="${tdS}">${r.totalLpns}</td><td style="${tdS}">${esc(r.pendientes)}</td><td style="${tdS}font-weight:bold;">${esc(r.resultado)}</td></tr>`;
+    html+=`<tr style="background-color:${bg}"><td style="${tdS}text-align:left;">${esc(r.orden)}</td><td style="${tdS}">${r.totalLpns}</td><td style="${tdS}text-align:left;">${esc(r.tienda)}</td><td style="${tdS}">${esc(r.pendientes)}</td><td style="${tdS}font-weight:bold;">${esc(r.resultado)}</td></tr>`;
   });
   html+='</tbody></table>';
   document.getElementById('outlook-wrap').innerHTML=html;
