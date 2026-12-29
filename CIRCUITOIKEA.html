@@ -66,7 +66,7 @@ tr:hover td{background:var(--bgHover);}
   <div class="app-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
   <div>
     <div class="app-title">CIRCUITO CARGA IKEA</div>
-    <div class="app-sub">CT · Facility · Picking · Salida · Horario · YYYYWW · YYYYMM</div>
+    <div class="app-sub">CT Destino ordenados por hora · semanal</div>
   </div>
 </header>
 
@@ -86,9 +86,8 @@ tr:hover td{background:var(--bgHover);}
     </div>
     <button class="btn btn-primary" id="btnCopy" disabled>Copiar Tabla</button>
     <span class="summary-pill" id="summary">Sin datos</span>
-    <span class="summary-pill" id="warnFacility" style="display:none;color:var(--orange);border-color:var(--orange)"></span>
   </div>
-  <p class="hint">Se filtra la columna BODEGA dejando solo "Carga IKEA". El Facility sale del maestro CT × Facility, que va fijo en el código. Fecha salida es el día en que el CT aparece como Carga IKEA, contado desde el lunes elegido. Fecha picking es el día anterior a la salida, y los lunes el sábado anterior; HUB Cross Dock y CT Valparaíso pican el mismo día que salen. HUB Cross Dock se agrega todos los días de 17:00 a 23:00, aunque no venga en el archivo. YYYYWW usa la semana ISO y YYYYMM el mes, ambos de la fecha de salida. Si la fecha elegida no es lunes, se ajusta automáticamente al lunes de esa semana.</p>
+  <p class="hint">Se filtra la columna BODEGA dejando solo "Carga IKEA". La columna Fecha corresponde al día anterior a cada día de la semana (el lunes considera el sábado anterior). Si la fecha elegida no es lunes, se ajusta automáticamente al lunes de esa semana.</p>
 
   <div id="results">
     <div class="empty-state card">
@@ -105,90 +104,6 @@ tr:hover td{background:var(--bgHover);}
 const DAY_COLS = ['LUNES','MARTES','MIÉRCOLES','JUEVES','VIERNES','SÁBADO','DOMINGO'];
 let rawRows = null;   // filas del excel (json)
 let ikeaRows = null;  // solo Carga IKEA
-
-/* Maestro CT × Facility (CTS x Facility). No viene en el archivo de circuito y no cambia,
-   así que va fijo. Copiado tal cual del maestro: 26 facilities. */
-const CT_POR_FACILITY = {
-  "150":  "CTT PUNTA ARENAS",
-  "594":  "IKEA Open Kennedy",
-  "636":  "IKEA Plaza Oeste",
-  "777":  "RM Salida directa",
-  "7017": "(CTT HD Arica) Falabella Retail S.A.",
-  "7030": "(CT Los Angeles) FALABELLA RETAIL S.A.",
-  "7100": "HUB Cross Dock",
-  "9625": "CT CONCEPCION",
-  "9626": "CT ANTOFAGASTA",
-  "9628": "CT RANCAGUA",
-  "9629": "CT LA SERENA",
-  "9631": "CT IQUIQUE",
-  "9632": "CT PUERTO MONTT",
-  "9633": "CT CURICO",
-  "9634": "CT VALPARAISO",
-  "9764": "CT CASTRO",
-  "9765": "CTT Coyhaique",
-  "9767": "CTT Cordillera",
-  "9839": "CT CHILLAN",
-  "9898": "CHLEXPRSA2",
-  "9919": "CT TEMUCO",
-  "9976": "CT CALAMA",
-  "9982": "CT VALDIVIA",
-  "9987": "CT OSORNO",
-  "9988": "CT COPIAPO",
-  "9989": "CT TALCA"
-};
-/* Nombres que el circuito escribe distinto del maestro. Solo alias, no facilities nuevos. */
-const ALIAS_CT = { "CHILEXPRESS": "CHLEXPRSA2" };
-
-/* Fecha de picking: el día anterior a la salida; los lunes, el sábado anterior.
-   HUB Cross Dock y CT VALPARAISO son la excepción: pican el mismo día que salen,
-   también cuando caen lunes. */
-const CT_PICKING_IGUAL_SALIDA = ['VALPARAISO','HUB CROSS DOCK'];
-
-/* HUB Cross Dock no viene en el archivo de circuito: se agrega todos los días
-   con este horario fijo. */
-const HUB_CT = 'HUB Cross Dock';
-const HUB_HORARIO = '17:00 a 23:00';
-function pickingIgualSalida(ct){
-  const k=normCT(ct).replace(/\s+\d+$/,'').trim();
-  return CT_PICKING_IGUAL_SALIDA.includes(k);
-}
-/* Año y semana ISO pegados (AAAASS). El año es el de la semana ISO, no el del
-   calendario: el 2027-01-01 cae en la semana 53 de 2026 y sale como 202653. */
-function yyyyww(dt){
-  const d=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate());
-  d.setDate(d.getDate()-((d.getDay()+6)%7)+3);        // jueves de esa semana ISO
-  const isoYear=d.getFullYear();
-  const jan4=new Date(isoYear,0,4);
-  const week1Thu=new Date(isoYear,0,4-((jan4.getDay()+6)%7)+3);
-  return String(isoYear)+pad(1+Math.round((d-week1Thu)/(7*86400000)));
-}
-function yyyymm(dt){ return String(dt.getFullYear())+pad(dt.getMonth()+1); }
-/* Nombre de CT comparable: sin acentos, sin prefijo CT/CTT y sin razón social. */
-function normCT(s){
-  let u=cleanStr(s).replace(/[().]/g,' ');
-  u=u.replace(/FALABELLA RETAIL S\s*A/g,'').replace(/\s+/g,' ').trim();
-  u=u.replace(/^CTT\s+/,'').replace(/^CT\s+/,'').trim();
-  return u;
-}
-/* CT normalizado -> facilities (un CT puede tener más de uno, como Iquique) */
-const FACILITY_POR_CT = (()=>{
-  const m={};
-  Object.entries(CT_POR_FACILITY).forEach(([fac,ct])=>{
-    const k=normCT(ct);
-    (m[k]=m[k]||[]).push(fac);
-  });
-  return m;
-})();
-function facilityDe(ct){
-  // se ignora un sufijo numérico al final del nombre: no es parte del CT
-  let k=normCT(ct).replace(/\s+\d+$/,'').trim();
-  if(!k)return'';
-  if(ALIAS_CT[k])k=normCT(ALIAS_CT[k]);
-  if(FACILITY_POR_CT[k])return FACILITY_POR_CT[k].join(' / ');
-  // "ARICA" calza con "HD ARICA" del maestro
-  const alt=Object.keys(FACILITY_POR_CT).find(x=>x.includes(k)||k.includes(x));
-  return alt?FACILITY_POR_CT[alt].join(' / '):'';
-}
 
 function showToast(msg){
   const t=document.getElementById('toast');
@@ -265,27 +180,11 @@ function fmtFecha(dt){
 }
 /* Fecha de la columna: un día menos que el día de la semana.
    LUNES (i=0) considera el sábado anterior (2 días atrás). */
-/* Fecha de salida = el día de la semana en que el CT aparece como Carga IKEA,
-   contado desde el lunes seleccionado. */
-function fechaColumnaDt(monday,i){
-  if(!monday)return null;
-  const dt=new Date(monday);
-  dt.setDate(dt.getDate()+i);
-  return dt;
-}
 function fechaColumna(monday,i){
-  const dt=fechaColumnaDt(monday,i);
-  return dt?fmtFecha(dt):'';
-}
-/* Las 4 fechas derivadas de un día de la semana, para una fila de un CT dado */
-function fechasDe(monday,i,ct){
-  const salida=fechaColumnaDt(monday,i);
-  if(!salida)return{salida:'',picking:'',ww:'',mm:''};
-  const picking=new Date(salida);
-  // lunes (i=0): el picking retrocede al sábado anterior, no al domingo
-  if(!pickingIgualSalida(ct)) picking.setDate(picking.getDate()-(i===0?2:1));
-  return{ salida:fmtFecha(salida), picking:fmtFecha(picking),
-          ww:yyyyww(salida), mm:yyyymm(salida) };
+  if(!monday)return'';
+  const dt=new Date(monday);
+  dt.setDate(dt.getDate()+i-(i===0?2:1));
+  return fmtFecha(dt);
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
@@ -305,7 +204,8 @@ function buildDayData(){
   days.forEach(list=>list.sort((a,b)=>a.horaMin-b.horaMin||a.ct.localeCompare(b.ct)));
   /* 1) CT DESTINO con "-" se separa en 2 filas: antes y después del guión
         (la segunda con "CT " al inicio si no lo trae), misma hora.
-     2) HUB Cross Dock se agrega todos los días, esté o no en el archivo. */
+     2) CT VALPARAISO se repite 5 veces (CT VALPARAISO 1..5), mismo horario.
+     Al quedar contiguas tras el sort, el orden sigue correlativo. */
   return days.map(list=>{
     const split=[];
     list.forEach(x=>{
@@ -320,11 +220,15 @@ function buildDayData(){
         split.push(x);
       }
     });
-    if(!split.some(x=>normCT(x.ct)===normCT(HUB_CT))){
-      split.push({hora:HUB_HORARIO,horaMin:horaInicioMin(HUB_HORARIO),ct:HUB_CT,transporte:'',obs:''});
-    }
-    split.sort((a,b)=>a.horaMin-b.horaMin||a.ct.localeCompare(b.ct));
-    return split.map(x=>({...x,facility:facilityDe(x.ct)}));
+    const out=[];
+    split.forEach(x=>{
+      if(cleanStr(x.ct)==='CT VALPARAISO'){
+        for(let n=1;n<=5;n++) out.push({...x,ct:`CT VALPARAISO ${n}`});
+      }else{
+        out.push(x);
+      }
+    });
+    return out;
   });
 }
 
@@ -352,14 +256,9 @@ function render(){
     if(!list.length){
       html+='<div class="empty-day">Sin cargas IKEA este día</div>';
     }else{
-      html+='<table><thead><tr><th>CT</th><th style="width:100px">Facility</th><th style="width:120px">Fecha picking</th><th style="width:120px">Fecha salida</th><th style="width:130px">Horario</th><th style="width:85px">YYYYWW</th><th style="width:85px">YYYYMM</th></tr></thead><tbody>';
-      const mono='font-family:var(--font-mono);color:var(--textSub)';
-      list.forEach(x=>{
-        const fac=x.facility
-          ? `<span style="font-family:var(--font-mono);font-weight:700">${esc(x.facility)}</span>`
-          : '<span class="obs">sin facility</span>';
-        const f=fechasDe(monday,i,x.ct);
-        html+=`<tr><td class="ct">${esc(x.ct)}</td><td>${fac}</td><td style="${mono}">${esc(f.picking)}</td><td style="${mono}">${esc(f.salida)}</td><td class="hora">${esc(x.hora)}</td><td style="${mono}">${esc(f.ww)}</td><td style="${mono}">${esc(f.mm)}</td></tr>`;
+      html+='<table><thead><tr><th>CT Destino</th><th style="width:140px">Horario</th><th style="width:70px">Orden</th><th style="width:110px">Fecha</th></tr></thead><tbody>';
+      list.forEach((x,idx)=>{
+        html+=`<tr><td class="ct">${esc(x.ct)}</td><td class="hora">${esc(x.hora)}</td><td style="font-family:var(--font-mono);font-weight:700;color:var(--textSub)">${idx+1}</td><td style="font-family:var(--font-mono);color:var(--textSub)">${esc(fechaCol)}</td></tr>`;
       });
       html+='</tbody></table>';
     }
@@ -367,10 +266,6 @@ function render(){
   });
   el.innerHTML=html;
   btn.disabled=false;
-  const sinFac=[...new Set(days.flat().filter(x=>!x.facility).map(x=>x.ct))];
-  const w=document.getElementById('warnFacility');
-  if(sinFac.length){ w.textContent=`Sin facility: ${sinFac.join(' · ')}`; w.style.display=''; }
-  else w.style.display='none';
   buildOutlook(days,monday);
 }
 
@@ -380,12 +275,12 @@ function buildOutlook(days,monday){
   const tdS="border:1px solid black;font-family:Aptos,sans-serif;font-size:10pt;padding:4px 8px;text-align:left;color:black;";
   const tdC=tdS.replace('text-align:left','text-align:center');
   let html='<table style="border-collapse:collapse;font-family:Aptos,sans-serif;">';
-  html+=`<thead><tr><th style="${thS}">CT</th><th style="${thS}">FACILITY</th><th style="${thS}">FECHA PICKING</th><th style="${thS}">FECHA SALIDA</th><th style="${thS}">HORARIO</th><th style="${thS}">YYYYWW</th><th style="${thS}">YYYYMM</th></tr></thead><tbody>`;
+  html+=`<thead><tr><th style="${thS}">CT Destino</th><th style="${thS}">Horario</th><th style="${thS}">Orden</th><th style="${thS}">Fecha</th></tr></thead><tbody>`;
   days.forEach((list,i)=>{
+    const fecha=fechaColumna(monday,i);
     if(!list.length)return;
-    list.forEach(x=>{
-      const f=fechasDe(monday,i,x.ct);
-      html+=`<tr><td style="${tdS}">${esc(x.ct)}</td><td style="${tdC}">${esc(x.facility)}</td><td style="${tdC}">${esc(f.picking)}</td><td style="${tdC}">${esc(f.salida)}</td><td style="${tdC}">${esc(x.hora)}</td><td style="${tdC}">${esc(f.ww)}</td><td style="${tdC}">${esc(f.mm)}</td></tr>`;
+    list.forEach((x,idx)=>{
+      html+=`<tr><td style="${tdS}">${esc(x.ct)}</td><td style="${tdC}">${esc(x.hora)}</td><td style="${tdC}">${idx+1}</td><td style="${tdC}">${esc(fecha)}</td></tr>`;
     });
   });
   html+='</tbody></table>';
