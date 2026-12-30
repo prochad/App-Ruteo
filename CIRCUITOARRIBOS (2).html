@@ -92,7 +92,7 @@ tr:hover td{background:var(--bgHover);}
     <span class="summary-pill" id="summary">Sin datos</span>
     <span class="summary-pill" id="warnFacility" style="display:none;color:var(--orange);border-color:var(--orange)"></span>
   </div>
-  <p class="hint">Se filtra la columna BODEGA dejando solo "Carga IKEA". El Facility sale del maestro CT × Facility, que va fijo en el código. Fecha salida es el día en que el CT aparece como Carga IKEA, contado desde el lunes elegido. Fecha picking es el día anterior a la salida, y los lunes el sábado anterior; HUB Cross Dock y CT Valparaíso pican el mismo día que salen. HUB Cross Dock se agrega de lunes a sábado de 17:00 a 23:00, aunque no venga en el archivo. Los días de tránsito se escriben en la tabla, valen para todas las filas de ese CT y quedan guardados en este navegador; la fecha de arribo es la salida más esos días. YYYYWW usa la semana ISO y YYYYMM el mes, ambos de la fecha de salida. Si la fecha elegida no es lunes, se ajusta automáticamente al lunes de esa semana.</p>
+  <p class="hint">Se filtra la columna BODEGA dejando solo "Carga IKEA". El Facility sale del maestro CT × Facility, que va fijo en el código. Fecha salida es el día en que el CT aparece como Carga IKEA, contado desde el lunes elegido. Fecha picking es el día anterior a la salida, y los lunes el sábado anterior; HUB Cross Dock y CT Valparaíso pican el mismo día que salen. HUB Cross Dock se agrega de lunes a sábado de 17:00 a 23:00, aunque no venga en el archivo. Los días de tránsito se calculan del archivo: para cada Carga IKEA se busca el primer "Arribo a CT" de la misma empresa (columna TRANSPORTE) posterior a esa carga, comparando día y hora. La fecha de arribo es la salida más esos días. Si un CT no tiene arribo en el archivo, el valor se escribe a mano y queda guardado en este navegador. YYYYWW usa la semana ISO y YYYYMM el mes, ambos de la fecha de salida. Si la fecha elegida no es lunes, se ajusta automáticamente al lunes de esa semana.</p>
 
   <div id="results">
     <div class="empty-state card">
@@ -154,8 +154,63 @@ const HUB_CT = 'HUB Cross Dock';
 const HUB_HORARIO = '17:00 a 23:00';
 const HUB_SIN_DOMINGO = true;   // el HUB no sale los domingos
 
-/* Días de tránsito por CT: no vienen en el circuito ni en el maestro.
-   Se editan en la tabla y quedan guardados en este navegador. */
+/* ── Días de tránsito ──────────────────────────────────────────────
+   Se calculan del propio archivo: para cada Carga IKEA se busca el primer
+   "Arribo a CT" de LA MISMA EMPRESA (columna TRANSPORTE) posterior a esa carga.
+   Un arribo a las 05:00 del mismo día pertenece a la carga de la noche anterior,
+   por eso la comparación usa el día y la hora. Si la planilla trae una segunda
+   columna LUNES al final, ese arribo cae la semana siguiente (offset 7).
+   Cuando el archivo no tiene arribo para ese CT, el valor se escribe a mano. */
+let ARRIBOS=new Map();     // "EMPRESA|CT" y "|CT" -> [{off,min}]
+let MAXOFF=7;
+function arrKey(emp,ct){ return cleanStr(emp)+'|'+normCT(ct).replace(/\s+\d+$/,'').trim(); }
+function minutosDeCelda(v){
+  if(v===''||v===null||v===undefined)return null;
+  if(typeof v==='number') return Math.round(v*24*60);
+  const m=String(v).match(/(\d{1,2}):(\d{2})/);
+  return m?parseInt(m[1])*60+parseInt(m[2]):null;
+}
+/* Lee la hoja como matriz para no perder la 2ª columna LUNES ni las horas reales */
+function indexarArribos(ws){
+  ARRIBOS=new Map(); MAXOFF=7;
+  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+  if(!aoa.length)return;
+  const DIA={'LUNES':0,'MARTES':1,'MIERCOLES':2,'JUEVES':3,'VIERNES':4,'SABADO':5,'DOMINGO':6};
+  const cols=[]; const vistos=new Set();
+  aoa[0].forEach((nm,idx)=>{
+    const d=DIA[cleanStr(nm)];
+    if(d===undefined)return;
+    const off=d+(vistos.has(d)?7:0);
+    vistos.add(d); cols.push({idx,off});
+  });
+  if(!cols.length)return;
+  MAXOFF=Math.max(...cols.map(c=>c.off))+1;
+  const iEmp=0, iBod=1, iCt=2;
+  aoa.slice(1).forEach(r=>{
+    if(!cleanStr(r[iBod]).startsWith('ARRIBO A CT'))return;
+    const ct=String(r[iCt]||'').trim(); if(!ct)return;
+    const pts=[];
+    cols.forEach(c=>{ const m=minutosDeCelda(r[c.idx]); if(m!==null) pts.push({off:c.off,min:m}); });
+    if(!pts.length)return;
+    [arrKey(r[iEmp],ct), arrKey('',ct)].forEach(k=>{
+      ARRIBOS.set(k,(ARRIBOS.get(k)||[]).concat(pts));
+    });
+  });
+}
+/* Días entre la carga del día i (a horaMin) y el primer arribo posterior */
+function transitoCalculado(ct,emp,i,horaMin){
+  const lst=ARRIBOS.get(arrKey(emp,ct))||ARRIBOS.get(arrKey('',ct));
+  if(!lst||!lst.length)return null;
+  let best=null;
+  lst.forEach(a=>{
+    let k=a.off-i;
+    if(k<0||(k===0&&!(a.min>horaMin))) k+=7;   // se va al ciclo siguiente
+    if(best===null||k<best) best=k;
+  });
+  return best;
+}
+
+/* Valor escrito a mano, solo para los CT que el archivo no permite calcular */
 const TRANSITO_KEY='circuito_transito_v1';
 let TRANSITO={};
 try{ TRANSITO=JSON.parse(localStorage.getItem(TRANSITO_KEY)||'{}'); }catch(e){ TRANSITO={}; }
@@ -254,6 +309,7 @@ function handleFile(e){
       const wb=XLSX.read(ev.target.result,{type:'binary',cellDates:true});
       const ws=wb.Sheets[wb.SheetNames[0]];
       rawRows=XLSX.utils.sheet_to_json(ws,{defval:''});
+      indexarArribos(ws);
       ikeaRows=rawRows.filter(r=>cleanStr(getKey(r,'BODEGA'))==='CARGA IKEA');
       if(!ikeaRows.length){
         showToast('No se encontraron filas con BODEGA = Carga IKEA');
@@ -301,18 +357,20 @@ function fechaColumna(monday,i){
   return dt?fmtFecha(dt):'';
 }
 /* Las fechas derivadas de un día de la semana, para una fila de un CT dado */
-function fechasDe(monday,i,ct){
+function fechasDe(monday,i,ct,emp,horaMin){
   const salida=fechaColumnaDt(monday,i);
-  if(!salida)return{salida:'',picking:'',arribo:'',dias:null,ww:'',mm:''};
+  if(!salida)return{salida:'',picking:'',arribo:'',dias:null,calc:false,ww:'',mm:''};
   const picking=new Date(salida);
   // lunes (i=0): el picking retrocede al sábado anterior, no al domingo
   if(!pickingIgualSalida(ct)) picking.setDate(picking.getDate()-(i===0?2:1));
-  const dias=transitoDe(ct);
+  const calculado=transitoCalculado(ct,emp,i,horaMin);
+  const dias=(calculado!==null)?calculado:transitoDe(ct);
+  const calc=(calculado!==null);
   let arribo='';
   if(dias!==null&&!isNaN(dias)){
     const a=new Date(salida); a.setDate(a.getDate()+dias); arribo=fmtFecha(a);
   }
-  return{ salida:fmtFecha(salida), picking:fmtFecha(picking), arribo, dias,
+  return{ salida:fmtFecha(salida), picking:fmtFecha(picking), arribo, dias, calc,
           ww:yyyyww(salida), mm:yyyymm(salida) };
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -388,13 +446,16 @@ function render(){
         const fac=x.facility
           ? `<span style="font-family:var(--font-mono);font-weight:700">${esc(x.facility)}</span>`
           : '<span class="obs">sin facility</span>';
-        const f=fechasDe(monday,i,x.ct);
-        const inp=`<input class="dt-input" type="number" min="0" max="30" step="1" value="${f.dias===null?'':f.dias}" `
-          +`placeholder="—" data-ct="${esc(x.ct)}" title="Días de tránsito de ${esc(x.ct)}">`;
+        const f=fechasDe(monday,i,x.ct,x.transporte,x.horaMin);
+        // calculado del archivo = texto; sin arribo en el archivo = se escribe a mano
+        const dt=f.calc
+          ? `<span style="${mono}" title="Calculado desde el arribo a CT de ${esc(x.transporte||'la empresa')}">${f.dias}</span>`
+          : `<input class="dt-input" type="number" min="0" max="30" step="1" value="${f.dias===null?'':f.dias}" `
+            +`placeholder="—" data-ct="${esc(x.ct)}" title="El archivo no trae arribo para ${esc(x.ct)}: escríbelo">`;
         const arr=f.arribo
           ? `<span style="${mono}">${esc(f.arribo)}</span>`
           : '<span class="obs">falta tránsito</span>';
-        html+=`<tr><td class="ct">${esc(x.ct)}</td><td>${fac}</td><td style="${mono}">${esc(f.picking)}</td><td style="${mono}">${esc(f.salida)}</td><td class="hora">${esc(x.hora)}</td><td>${inp}</td><td>${arr}</td><td style="${mono}">${esc(f.ww)}</td><td style="${mono}">${esc(f.mm)}</td></tr>`;
+        html+=`<tr><td class="ct">${esc(x.ct)}</td><td>${fac}</td><td style="${mono}">${esc(f.picking)}</td><td style="${mono}">${esc(f.salida)}</td><td class="hora">${esc(x.hora)}</td><td>${dt}</td><td>${arr}</td><td style="${mono}">${esc(f.ww)}</td><td style="${mono}">${esc(f.mm)}</td></tr>`;
       });
       html+='</tbody></table>';
     }
@@ -423,7 +484,7 @@ function buildOutlook(days,monday){
   days.forEach((list,i)=>{
     if(!list.length)return;
     list.forEach(x=>{
-      const f=fechasDe(monday,i,x.ct);
+      const f=fechasDe(monday,i,x.ct,x.transporte,x.horaMin);
       html+=`<tr><td style="${tdS}">${esc(x.ct)}</td><td style="${tdC}">${esc(x.facility)}</td><td style="${tdC}">${esc(f.picking)}</td><td style="${tdC}">${esc(f.salida)}</td><td style="${tdC}">${esc(x.hora)}</td><td style="${tdC}">${f.dias===null?'':f.dias}</td><td style="${tdC}">${esc(f.arribo)}</td><td style="${tdC}">${esc(f.ww)}</td><td style="${tdC}">${esc(f.mm)}</td></tr>`;
     });
   });
